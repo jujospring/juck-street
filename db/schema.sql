@@ -29,6 +29,51 @@ CREATE TYPE public.account_class AS ENUM (
 
 
 --
+-- Name: journal_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.journal_source AS ENUM (
+    'manual',
+    'import',
+    'derived'
+);
+
+
+--
+-- Name: journal_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.journal_status AS ENUM (
+    'pending',
+    'cleared',
+    'reconciled',
+    'void'
+);
+
+
+--
+-- Name: assert_journal_entry_balances(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.assert_journal_entry_balances() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    imbalance numeric(16, 2);
+    je_id bigint := COALESCE(NEW.journal_entry_id, OLD.journal_entry_id);
+BEGIN
+    SELECT COALESCE(SUM(amount), 0) INTO imbalance
+        FROM posting WHERE journal_entry_id = je_id;
+
+    IF imbalance <> 0 THEN
+        RAISE EXCEPTION 'journal entry % does not balance: off by %', je_id, imbalance;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: set_updated_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -116,6 +161,64 @@ ALTER TABLE public.institution ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY 
 
 
 --
+-- Name: journal_entry; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal_entry (
+    id bigint NOT NULL,
+    occurred_on date NOT NULL,
+    payee text,
+    memo text,
+    source public.journal_source DEFAULT 'manual'::public.journal_source NOT NULL,
+    status public.journal_status DEFAULT 'cleared'::public.journal_status NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: journal_entry_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal_entry ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.journal_entry_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: posting; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.posting (
+    id bigint NOT NULL,
+    journal_entry_id bigint NOT NULL,
+    account_id bigint NOT NULL,
+    amount numeric(16,2) NOT NULL,
+    memo text,
+    CONSTRAINT posting_amount_check CHECK ((amount <> (0)::numeric))
+);
+
+
+--
+-- Name: posting_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.posting ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.posting_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -157,6 +260,22 @@ ALTER TABLE ONLY public.institution
 
 
 --
+-- Name: journal_entry journal_entry_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_entry
+    ADD CONSTRAINT journal_entry_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: posting posting_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posting
+    ADD CONSTRAINT posting_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -179,10 +298,38 @@ CREATE INDEX account_parent_id_idx ON public.account USING btree (parent_id);
 
 
 --
+-- Name: posting_account_id_journal_entry_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX posting_account_id_journal_entry_id_idx ON public.posting USING btree (account_id, journal_entry_id);
+
+
+--
+-- Name: posting_journal_entry_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX posting_journal_entry_id_idx ON public.posting USING btree (journal_entry_id);
+
+
+--
 -- Name: account account_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER account_set_updated_at BEFORE UPDATE ON public.account FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: journal_entry journal_entry_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journal_entry_set_updated_at BEFORE UPDATE ON public.journal_entry FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: posting posting_balances; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER posting_balances AFTER INSERT OR DELETE OR UPDATE ON public.posting DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.assert_journal_entry_balances();
 
 
 --
@@ -202,6 +349,22 @@ ALTER TABLE ONLY public.account
 
 
 --
+-- Name: posting posting_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posting
+    ADD CONSTRAINT posting_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.account(id);
+
+
+--
+-- Name: posting posting_journal_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posting
+    ADD CONSTRAINT posting_journal_entry_id_fkey FOREIGN KEY (journal_entry_id) REFERENCES public.journal_entry(id) ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -213,4 +376,5 @@ ALTER TABLE ONLY public.account
 --
 
 INSERT INTO public.schema_migrations (version) VALUES
-    ('20260830195419');
+    ('20260830195419'),
+    ('20260830215035');
