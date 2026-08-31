@@ -1,3 +1,6 @@
 .env
+db/seeds/*
+!db/seeds/example.sql
 *.dump
 *.sql.gz
+*.backup

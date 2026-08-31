@@ -16,6 +16,20 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: btree_gist; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION btree_gist; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION btree_gist IS 'support for indexing common datatypes in GiST';
+
+
+--
 -- Name: account_class; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -191,6 +205,35 @@ ALTER TABLE public.journal_entry ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTIT
 
 
 --
+-- Name: paycheck; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.paycheck (
+    id bigint NOT NULL,
+    journal_entry_id bigint NOT NULL,
+    employer_id bigint,
+    period_start date NOT NULL,
+    period_end date NOT NULL,
+    sequence_no integer,
+    CONSTRAINT paycheck_check CHECK ((period_end >= period_start))
+);
+
+
+--
+-- Name: paycheck_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.paycheck ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.paycheck_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: posting; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -265,6 +308,30 @@ ALTER TABLE ONLY public.institution
 
 ALTER TABLE ONLY public.journal_entry
     ADD CONSTRAINT journal_entry_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: paycheck paycheck_employer_id_daterange_excl; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paycheck
+    ADD CONSTRAINT paycheck_employer_id_daterange_excl EXCLUDE USING gist (employer_id WITH =, daterange(period_start, period_end, '[]'::text) WITH &&);
+
+
+--
+-- Name: paycheck paycheck_journal_entry_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paycheck
+    ADD CONSTRAINT paycheck_journal_entry_id_key UNIQUE (journal_entry_id);
+
+
+--
+-- Name: paycheck paycheck_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paycheck
+    ADD CONSTRAINT paycheck_pkey PRIMARY KEY (id);
 
 
 --
@@ -349,6 +416,22 @@ ALTER TABLE ONLY public.account
 
 
 --
+-- Name: paycheck paycheck_employer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paycheck
+    ADD CONSTRAINT paycheck_employer_id_fkey FOREIGN KEY (employer_id) REFERENCES public.institution(id);
+
+
+--
+-- Name: paycheck paycheck_journal_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paycheck
+    ADD CONSTRAINT paycheck_journal_entry_id_fkey FOREIGN KEY (journal_entry_id) REFERENCES public.journal_entry(id) ON DELETE CASCADE;
+
+
+--
 -- Name: posting posting_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -377,4 +460,6 @@ ALTER TABLE ONLY public.posting
 
 INSERT INTO public.schema_migrations (version) VALUES
     ('20260830195419'),
-    ('20260830215035');
+    ('20260830215035'),
+    ('20260830224233'),
+    ('20260830224240');
