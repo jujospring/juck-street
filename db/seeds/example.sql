@@ -1,7 +1,7 @@
 -- Example chart of accounts with fictional data.
 -- db/seeds/local.sql mirrors this structure with real accounts and is gitignored.
 --
--- Run: docker compose exec -T postgres-db psql -U juck -d ledgerdb < db/seeds/example.sql
+-- Run: docker compose exec -T postgres-db psql -U {username} -d {database} < db/seeds/example.sql
 
 BEGIN;
 
